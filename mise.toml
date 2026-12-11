@@ -1,0 +1,36 @@
+[tools]
+lua = "5.1.5"
+stylua = "2.3.1"
+lua-language-server = "3.19.2"
+shellcheck = "latest"
+shfmt = "latest"
+lefthook = "latest"
+typos = "latest"
+
+[tasks.fmt]
+description = "Format Rust, Lua, and shell files"
+run = ["cargo fmt", "stylua rex tests", "shfmt -i 2 -w build.sh install.sh scripts/*.sh"]
+
+[tasks."fmt:check"]
+description = "Check Rust, Lua, and shell formatting"
+run = ["cargo fmt --check", "stylua --check rex tests", "shfmt -i 2 -d build.sh install.sh scripts/*.sh"]
+
+[tasks.lint]
+description = "Lint Rust and shell"
+run = [
+  "cargo clippy --release --locked --all-targets -- -D warnings",
+  "shellcheck -s sh build.sh install.sh scripts/*.sh",
+]
+
+[tasks.test]
+description = "Run the Rust tests and the Lua plugin tests"
+run = ["cargo test --release --locked", "lua tests/rexbox_test.lua"]
+
+[tasks.types]
+description = "Run Lua Language Server diagnostics"
+run = "lua-language-server --check . --checklevel Warning --check_format pretty"
+
+[tasks.check]
+description = "Check formatting, lint, types, Lua syntax, and tests"
+depends = ["fmt:check", "lint", "types", "test"]
+run = "luac -p rex/rexbox.lua tests/rexbox_test.lua"

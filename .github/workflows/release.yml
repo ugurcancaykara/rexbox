@@ -1,0 +1,27 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*.*.*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          grep -q "^version = \"$version\"$" Cargo.toml || {
+            echo "Cargo.toml isn't at $version" >&2
+            exit 1
+          }
+          ./build.sh --universal
+          ditto -c -k --keepParent build/Rexbox.app "Rexbox-$version-macos.zip"
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" Rexbox-*.zip --generate-notes

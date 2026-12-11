@@ -1,0 +1,10 @@
+# No LFS files here; skipping LFS saves a round trip to GitHub on every push.
+skip_lfs: true
+
+pre-commit:
+  jobs:
+    - run: mise run check
+
+commit-msg:
+  jobs:
+    - run: git stripspace --strip-comments < {1} | mise exec -- typos --no-check-filenames -

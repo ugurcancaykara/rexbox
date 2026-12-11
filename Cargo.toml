@@ -1,0 +1,26 @@
+[package]
+name = "rexbox"
+version = "0.1.0"
+edition = "2024"
+description = "A music player for Rex"
+repository = "https://github.com/ugurcancaykara/rexbox"
+license = "Apache-2.0"
+publish = false
+
+[dependencies]
+anyhow = "1.0.105"
+block2 = "0.6"
+fastrand = "2.5.0"
+futures = "0.3"
+gpui = "=0.3.0"
+gpui_platform = { version = "=0.3.0", features = ["font-kit", "runtime_shaders"] }
+lofty = "0.26.0"
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", features = ["NSWindow", "NSView", "NSResponder", "NSGraphics", "NSPanel", "NSWorkspace", "NSRunningApplication", "NSEvent", "NSPasteboard", "NSApplication", "NSOpenPanel", "NSSavePanel", "block2"] }
+objc2-foundation = { version = "0.3", features = ["NSArray", "NSDistributedNotificationCenter", "NSEnumerator", "NSGeometry", "NSNotification", "NSOperation", "NSString", "NSURL", "block2"] }
+raw-window-handle = "0.6"
+rodio = { version = "0.23", default-features = false, features = ["playback", "mp3", "flac", "mp4", "wav", "symphonia-aiff", "symphonia-alac"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+souvlaki = "0.9"
+tray-icon = "0.28"
