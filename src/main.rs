@@ -121,7 +121,7 @@ fn main() {
             let state: Shared = Rc::new(RefCell::new(State {
                 player: player.clone(),
                 window: None,
-                origin: Rc::new(Cell::new(None)),
+                offset: Rc::new(Cell::new(OFFSET)),
                 owner: None,
                 away: false,
                 return_to: Rc::new(Cell::new(None)),

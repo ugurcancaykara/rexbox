@@ -87,7 +87,7 @@ pub struct Hold {
 pub struct PanelView {
     pub player: Entity<Player>,
     pub focus: FocusHandle,
-    pub origin: Rc<Cell<Option<Point<Pixels>>>>,
+    pub offset: Rc<Cell<Point<Pixels>>>,
     /// The app that gets the keys back.
     pub return_to: Rc<Cell<Option<i32>>>,
     /// For asking the app for a music folder.
@@ -115,7 +115,7 @@ fn control_marker() -> impl IntoElement {
 impl PanelView {
     pub fn new(
         player: Entity<Player>,
-        origin: Rc<Cell<Option<Point<Pixels>>>>,
+        offset: Rc<Cell<Point<Pixels>>>,
         return_to: Rc<Cell<Option<i32>>>,
         requests: UnboundedSender<TrayAction>,
         toggle_key: Rc<RefCell<Option<Chord>>>,
@@ -128,7 +128,7 @@ impl PanelView {
         Self {
             player,
             focus,
-            origin,
+            offset,
             return_to,
             requests,
             toggle_key,
@@ -149,7 +149,7 @@ impl PanelView {
             p.list_open = false;
             p.search(None);
         });
-        self.origin.set(Some(window.bounds().origin));
+        crate::app::remember_offset(&self.offset, window, cx);
         window.remove_window();
         crate::app::give_keys_to_return_app(&self.return_to);
     }

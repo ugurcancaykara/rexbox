@@ -22,6 +22,11 @@ use objc2_app_kit::{
     NSPasteboard, NSPasteboardNameDrag, NSPasteboardTypeFileURL, NSRunningApplication, NSView, NSWindow,
     NSWindowAnimationBehavior, NSWorkspace, NSWorkspaceWillSleepNotification,
 };
+use objc2_core_foundation::{CFDictionary, CFNumber, CFNumberType, CFString, CGPoint, CGRect};
+use objc2_core_graphics::{
+    CGGetDisplaysWithPoint, CGRectMakeWithDictionaryRepresentation, CGWindowListCopyWindowInfo, CGWindowListOption,
+    kCGNullWindowID, kCGWindowBounds, kCGWindowLayer, kCGWindowOwnerPID,
+};
 use objc2_foundation::{NSDistributedNotificationCenter, NSNotification, NSOperationQueue, NSString, NSURL};
 
 use crate::{client::*, library::home};
@@ -34,6 +39,42 @@ pub fn native_window(window: &Window) -> Option<Retained<NSWindow>> {
     // SAFETY: GPUI hands out its own live NSView, and this runs on the main thread.
     let view: &NSView = unsafe { appkit.ns_view.cast().as_ref() };
     view.window()
+}
+
+/// The display showing the front window of the app with process ID `pid`, so the panel opens on the screen
+/// the user works on. None when the app has no window on screen.
+pub fn display_of_app(pid: i32) -> Option<u32> {
+    let windows = CGWindowListCopyWindowInfo(
+        CGWindowListOption::OptionOnScreenOnly | CGWindowListOption::ExcludeDesktopElements,
+        kCGNullWindowID,
+    )?;
+    // Each entry describes one window, front to back.
+    for index in 0..windows.count() {
+        // SAFETY: the index is in range, every entry is a CFDictionary, and the keys below hold CFNumbers and a
+        // rect dictionary.
+        unsafe {
+            let info: &CFDictionary = &*windows.value_at_index(index).cast();
+            let number = |key: &CFString| {
+                let value: *const CFNumber = info.value((key as *const CFString).cast()).cast();
+                let mut out = 0i32;
+                (!value.is_null() && (*value).value(CFNumberType::SInt32Type, (&raw mut out).cast())).then_some(out)
+            };
+            // Layer 0 holds normal windows, not menus or overlays.
+            if number(kCGWindowOwnerPID) != Some(pid) || number(kCGWindowLayer) != Some(0) {
+                continue;
+            }
+            let bounds: *const CFDictionary = info.value((kCGWindowBounds as *const CFString).cast()).cast();
+            let mut rect = CGRect::default();
+            if bounds.is_null() || !CGRectMakeWithDictionaryRepresentation(Some(&*bounds), &mut rect) {
+                return None;
+            }
+            let center = CGPoint::new(rect.origin.x + rect.size.width / 2., rect.origin.y + rect.size.height / 2.);
+            let (mut display, mut found) = (0, 0);
+            CGGetDisplaysWithPoint(center, 1, &mut display, &mut found);
+            return (found > 0).then_some(display);
+        }
+    }
+    None
 }
 
 /// Animates the panel to `height` with its top edge fixed. GPUI's own resize keeps the bottom edge fixed on

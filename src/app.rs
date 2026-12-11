@@ -9,8 +9,8 @@ use std::{
 };
 
 use gpui::{
-    App, AssetSource, AsyncApp, Bounds, Entity, Pixels, Point, SharedString, WindowBackgroundAppearance, WindowBounds,
-    WindowHandle, WindowKind, WindowOptions, point, prelude::*, px, size,
+    App, AssetSource, AsyncApp, Bounds, DisplayId, Entity, Pixels, Point, SharedString, Window,
+    WindowBackgroundAppearance, WindowBounds, WindowHandle, WindowKind, WindowOptions, point, prelude::*, px, size,
 };
 
 use futures::channel::mpsc::UnboundedSender;
@@ -40,7 +40,8 @@ impl AssetSource for Assets {
 pub struct State {
     pub player: Entity<Player>,
     pub window: Option<WindowHandle<PanelView>>,
-    pub origin: Rc<Cell<Option<Point<Pixels>>>>,
+    /// Where the panel was: its distance from the top right corner of its screen's visible area.
+    pub offset: Rc<Cell<Point<Pixels>>>,
     /// The app the panel was opened from, normally Rex. The panel hides while another app is in front, as
     /// Apple's HIG asks of panels. None keeps it up.
     pub owner: Option<i32>,
@@ -55,6 +56,17 @@ pub struct State {
 }
 
 pub type Shared = Rc<RefCell<State>>;
+
+/// The panel opens this far in from the top right corner of the screen until it's moved.
+pub const OFFSET: Point<Pixels> = point(px(12.), px(12.));
+
+/// Remembers where the panel is relative to its screen, so it opens at the same spot on whichever screen
+/// Rex is on.
+pub fn remember_offset(offset: &Cell<Point<Pixels>>, window: &Window, cx: &App) {
+    let Some(display) = window.display(cx) else { return };
+    let (area, bounds) = (display.visible_bounds(), window.bounds());
+    offset.set(point(area.right() - bounds.right(), bounds.top() - area.top()));
+}
 
 pub fn open_panel(state: &Shared, cx: &App) -> Option<WindowHandle<PanelView>> {
     let handle = state.borrow().window?;
@@ -86,27 +98,35 @@ pub async fn show(state: &Shared, follow: bool, keys: bool, cx: &mut AsyncApp) -
         });
         return "shown".into();
     }
-    let (player, origin, return_to, requests, toggle_key) = {
+    let (player, offset, return_to, requests, toggle_key) = {
         let state = state.borrow();
         (
             state.player.clone(),
-            state.origin.clone(),
+            state.offset.clone(),
             state.return_to.clone(),
             state.requests.clone(),
             state.toggle_key.clone(),
         )
     };
-    let Some(display) = cx.update(|cx| cx.primary_display()) else {
+    // The screen with the front window of the app the panel opens from, normally Rex.
+    let display = cx.update(|cx| {
+        let id = return_to.get().and_then(display_of_app);
+        id.and_then(|id| cx.find_display(DisplayId::new(id.into()))).or_else(|| cx.primary_display())
+    });
+    let Some(display) = display else {
         return "error: no display".into();
     };
     let area = display.visible_bounds();
     let panel = size(px(PANEL_WIDTH), px(PANEL_HEIGHT));
-    let at = origin
-        .get()
-        .unwrap_or_else(|| point(area.origin.x + area.size.width - panel.width - px(12.), area.origin.y + px(12.)));
+    // Clamped, so a spot remembered on a bigger screen stays on this one.
+    let at = point(
+        (area.right() - panel.width - offset.get().x).min(area.right() - panel.width).max(area.left()),
+        (area.top() + offset.get().y).min(area.bottom() - panel.height).max(area.top()),
+    );
     // PopUp makes a non-activating panel, so showing it leaves Rex active.
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(Bounds::new(at, panel))),
+        display_id: Some(display.id()),
         titlebar: None,
         kind: WindowKind::PopUp,
         focus: false,
@@ -119,7 +139,7 @@ pub async fn show(state: &Shared, follow: bool, keys: bool, cx: &mut AsyncApp) -
     };
     let opened = cx
         .open_window(options, move |window, cx| {
-            cx.new(|cx| PanelView::new(player, origin, return_to, requests, toggle_key, window, cx))
+            cx.new(|cx| PanelView::new(player, offset, return_to, requests, toggle_key, window, cx))
         })
         .await;
     match opened {
@@ -142,7 +162,7 @@ pub async fn show(state: &Shared, follow: bool, keys: bool, cx: &mut AsyncApp) -
 
 pub fn hide(state: &Shared, cx: &mut AsyncApp) {
     let handle = state.borrow_mut().window.take();
-    let origin = state.borrow().origin.clone();
+    let offset = state.borrow().offset.clone();
     let player = state.borrow().player.clone();
     state.borrow_mut().away = false;
     cx.update(|cx| {
@@ -152,8 +172,8 @@ pub fn hide(state: &Shared, cx: &mut AsyncApp) {
         })
     });
     if let Some(handle) = handle {
-        let _ = handle.update(cx, |_, window, _| {
-            origin.set(Some(window.bounds().origin));
+        let _ = handle.update(cx, |_, window, cx| {
+            remember_offset(&offset, window, cx);
             window.remove_window();
         });
     }
