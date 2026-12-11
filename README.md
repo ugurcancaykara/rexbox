@@ -56,7 +56,7 @@
 ```lua
 amber.setup({
   plugins = {
-    { "ugurcancaykara/rexbox", version = "^0.1.0", build = "./build.sh" },
+    { "ugurcancaykara/rexbox", version = "^0.1.1", build = "./build.sh" },
   },
 })
 ```
