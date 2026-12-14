@@ -23,6 +23,9 @@ pub fn log_path() -> PathBuf {
 
 /// Appends a line to the log, starting with the milliseconds since launch.
 pub fn log(message: impl std::fmt::Display) {
+    if cfg!(test) {
+        return; // tests don't write to the log of the app that may be running
+    }
     static START: OnceLock<Instant> = OnceLock::new();
     let start = START.get_or_init(Instant::now);
     if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(log_path()) {

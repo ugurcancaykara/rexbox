@@ -43,6 +43,7 @@
 - 🖱 **Works as a remote**: click its buttons and rows, and the keys stay in Rex.
 - 🎛 **Control Center and media keys**: Now Playing shows the song and its cover, and the play and skip keys work.
 - 🫥 **Out of the way**: no Dock icon, hidden while another app is in front, paused when the screen locks.
+- 🎙 **Quiet for calls**: when another app starts recording from the microphone, for a call or a voice message, the music pauses, and it plays again once no app records. Dictation apps record too, so dictating pauses it as well.
 
 ## 📋 Requirements
 

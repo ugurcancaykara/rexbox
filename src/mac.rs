@@ -1,11 +1,11 @@
 //! AppKit code GPUI doesn't cover: resizing the panel from its top edge, choosing which clicks give it the
-//! keys, moving the keys between this app and Rex, the folder chooser, and pausing on lock and sleep. A
-//! Windows build needs its own versions.
+//! keys, moving the keys between this app and Rex, the folder chooser, pausing on lock and sleep, and
+//! telling when another app records from the microphone. A Windows build needs its own versions.
 
 use std::{
     cell::{Cell, RefCell},
     path::PathBuf,
-    ptr::NonNull,
+    ptr::{self, NonNull},
     time::Duration,
 };
 
@@ -21,6 +21,12 @@ use objc2_app_kit::{
     NSApplication, NSApplicationActivationOptions, NSEvent, NSModalResponse, NSModalResponseOK, NSOpenPanel,
     NSPasteboard, NSPasteboardNameDrag, NSPasteboardTypeFileURL, NSRunningApplication, NSView, NSWindow,
     NSWindowAnimationBehavior, NSWorkspace, NSWorkspaceWillSleepNotification,
+};
+use objc2_core_audio::{
+    AudioObjectGetPropertyData, AudioObjectGetPropertyDataSize, AudioObjectID, AudioObjectPropertyAddress,
+    AudioObjectPropertySelector, kAudioHardwarePropertyProcessObjectList, kAudioObjectPropertyElementMain,
+    kAudioObjectPropertyScopeGlobal, kAudioObjectSystemObject, kAudioProcessPropertyIsRunningInput,
+    kAudioProcessPropertyPID,
 };
 use objc2_core_foundation::{CFDictionary, CFNumber, CFNumberType, CFString, CGPoint, CGRect};
 use objc2_core_graphics::{
@@ -300,4 +306,74 @@ pub fn watch_lock_and_sleep(pause: impl Fn(&'static str) + Clone + 'static) {
         )
     };
     std::mem::forget(observer);
+}
+
+/// Whether another app is recording from a microphone, for a call, a voice message or dictation. None when
+/// macOS doesn't say. It asks Core Audio about each app that uses audio rather than about the input device,
+/// since AirPods are one device for input and output and would count this app's own playing.
+pub fn microphone_in_use() -> Option<bool> {
+    let own = std::process::id() as i32;
+    let apps = audio_objects(kAudioObjectSystemObject as AudioObjectID, kAudioHardwarePropertyProcessObjectList)?;
+    Some(apps.into_iter().any(|app| {
+        audio_property::<i32>(app, kAudioProcessPropertyPID).is_some_and(|pid| pid != own)
+            && audio_property::<u32>(app, kAudioProcessPropertyIsRunningInput).is_some_and(|running| running != 0)
+    }))
+}
+
+fn audio_address(selector: AudioObjectPropertySelector) -> AudioObjectPropertyAddress {
+    AudioObjectPropertyAddress {
+        mSelector: selector,
+        mScope: kAudioObjectPropertyScopeGlobal,
+        mElement: kAudioObjectPropertyElementMain,
+    }
+}
+
+/// A Core Audio property that holds one number.
+fn audio_property<T: Copy + Default>(object: AudioObjectID, selector: AudioObjectPropertySelector) -> Option<T> {
+    let mut address = audio_address(selector);
+    let mut value = T::default();
+    let mut size = size_of::<T>() as u32;
+    // SAFETY: the pointers are to locals, and `size` is the size of `value`.
+    let status = unsafe {
+        AudioObjectGetPropertyData(
+            object,
+            NonNull::from(&mut address),
+            0,
+            ptr::null(),
+            NonNull::from(&mut size),
+            NonNull::from(&mut value).cast(),
+        )
+    };
+    (status == 0 && size as usize == size_of::<T>()).then_some(value)
+}
+
+/// A Core Audio property that holds a list of objects.
+fn audio_objects(object: AudioObjectID, selector: AudioObjectPropertySelector) -> Option<Vec<AudioObjectID>> {
+    let mut address = audio_address(selector);
+    let mut size = 0u32;
+    // SAFETY: the pointers are to locals.
+    let status = unsafe {
+        AudioObjectGetPropertyDataSize(object, NonNull::from(&mut address), 0, ptr::null(), NonNull::from(&mut size))
+    };
+    if status != 0 {
+        return None;
+    }
+    let mut objects: Vec<AudioObjectID> = vec![0; size as usize / size_of::<AudioObjectID>()];
+    // SAFETY: `size` is the size of `objects`' buffer, and Core Audio writes no more than that.
+    let status = unsafe {
+        AudioObjectGetPropertyData(
+            object,
+            NonNull::from(&mut address),
+            0,
+            ptr::null(),
+            NonNull::from(&mut size),
+            NonNull::new(objects.as_mut_ptr())?.cast(),
+        )
+    };
+    if status != 0 {
+        return None;
+    }
+    // The list can shrink between the two calls.
+    objects.truncate(size as usize / size_of::<AudioObjectID>());
+    Some(objects)
 }

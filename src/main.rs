@@ -212,6 +212,10 @@ fn main() {
                     cx.update(|cx| {
                         player.update(cx, |p, cx| {
                             p.tick();
+                            // Once a second, and only while it matters.
+                            if p.ticks.is_multiple_of(4) {
+                                p.microphone(if p.watches_microphone() { microphone_in_use() } else { None });
+                            }
                             if !p.stopped() {
                                 cx.notify();
                             }

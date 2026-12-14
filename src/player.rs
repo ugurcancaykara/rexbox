@@ -89,6 +89,12 @@ pub struct Player {
     /// they tell a pause sent by headphones coming off.
     pub output_changed_at: Option<Instant>,
     pub paused_from_outside_at: Option<Instant>,
+    /// Whether another app was recording from the microphone at the last look. None while nothing watches,
+    /// so music started during a call doesn't pause.
+    pub microphone_was_in_use: Option<bool>,
+    /// Paused because another app started recording from the microphone. Pausing, playing or changing the
+    /// song by hand clears it.
+    pub paused_for_microphone: bool,
 }
 
 /// A pause this close to an output change counts as headphones coming off. AirPods Max send a pause when
@@ -122,6 +128,8 @@ impl Player {
             focus_folder: None,
             output_changed_at: None,
             paused_from_outside_at: None,
+            microphone_was_in_use: None,
+            paused_for_microphone: false,
         }
     }
 
@@ -260,6 +268,7 @@ impl Player {
 
     /// Plays the song at `index`, moving on past songs that won't decode.
     pub fn start(&mut self) {
+        self.paused_for_microphone = false;
         for _ in 0..self.order.len() {
             self.sink = None;
             let path = self.order[self.index].clone();
@@ -310,6 +319,7 @@ impl Player {
     }
 
     pub fn prev(&mut self) {
+        self.paused_for_microphone = false;
         let Some(sink) = &self.sink else { return };
         if sink.get_pos() > Duration::from_secs(3) && sink.try_seek(Duration::ZERO).is_ok() {
             self.publish();
@@ -323,6 +333,7 @@ impl Player {
     }
 
     pub fn pause(&mut self) {
+        self.paused_for_microphone = false;
         if let Some(sink) = &self.sink {
             sink.pause();
             self.publish();
@@ -330,6 +341,7 @@ impl Player {
     }
 
     pub fn resume(&mut self) {
+        self.paused_for_microphone = false;
         if let Some(sink) = &self.sink {
             sink.play();
             self.publish();
@@ -339,14 +351,40 @@ impl Player {
     /// Pauses when the screen locks or the Mac sleeps. Playback doesn't resume by itself, so music doesn't
     /// start on its own when the laptop is unlocked.
     pub fn pause_for(&mut self, reason: &str) {
+        self.paused_for_microphone = false;
         if self.playing() {
             log(format_args!("paused: {reason}"));
             self.pause();
         }
     }
 
+    /// Whether to look at the microphone: while playing, and while paused for it.
+    pub fn watches_microphone(&self) -> bool {
+        self.playing() || self.paused_for_microphone
+    }
+
+    /// Pauses when another app starts recording from the microphone, for a call or a voice message, and
+    /// plays again once no app records, unless the music was paused, played or changed by hand in between.
+    /// `in_use` is None while nothing watches, or when macOS doesn't say.
+    pub fn microphone(&mut self, in_use: Option<bool>) {
+        let was = std::mem::replace(&mut self.microphone_was_in_use, in_use);
+        match (was, in_use) {
+            (Some(false), Some(true)) if self.playing() => {
+                log("paused: another app is recording from the microphone");
+                self.pause();
+                self.paused_for_microphone = true;
+            }
+            (_, Some(false)) if self.paused_for_microphone => {
+                log("playing again: no app is recording from the microphone");
+                self.resume();
+            }
+            _ => {}
+        }
+    }
+
     /// Stops and closes the audio output, which would otherwise keep Bluetooth headphones in use.
     pub fn stop(&mut self) {
+        self.paused_for_microphone = false;
         self.sink = None;
         self.output = None;
         self.device.clear();
@@ -629,6 +667,63 @@ mod tests {
             names.iter().map(|n| Item { path: PathBuf::from(n), name: n.to_string(), detail: String::new() }).collect();
         player.search(None);
         player
+    }
+
+    /// A player that plays without an audio device.
+    fn playing() -> Player {
+        let mut player = Player::new();
+        player.sink = Some(rodio::Player::new().0);
+        player
+    }
+
+    #[test]
+    fn the_microphone_pauses_and_playing_comes_back() {
+        let mut p = playing();
+        p.microphone(Some(false));
+        p.microphone(Some(true));
+        assert!(!p.playing() && p.paused_for_microphone);
+        p.microphone(Some(true));
+        assert!(!p.playing());
+        p.microphone(Some(false));
+        assert!(p.playing() && !p.paused_for_microphone);
+    }
+
+    #[test]
+    fn music_started_during_a_call_keeps_playing() {
+        let mut p = playing();
+        p.microphone(Some(true));
+        assert!(p.playing());
+        p.microphone(Some(false));
+        p.microphone(Some(true));
+        assert!(!p.playing(), "the next call pauses it");
+    }
+
+    #[test]
+    fn a_pause_by_hand_or_a_lock_lasts_past_the_call() {
+        for by_hand in [true, false] {
+            let mut p = playing();
+            p.microphone(Some(false));
+            p.microphone(Some(true));
+            if by_hand {
+                p.pause()
+            } else {
+                p.pause_for("a test lock")
+            }
+            assert!(!p.watches_microphone());
+            p.microphone(None);
+            assert!(!p.playing());
+        }
+    }
+
+    #[test]
+    fn playing_by_hand_during_a_call_stays() {
+        let mut p = playing();
+        p.microphone(Some(false));
+        p.microphone(Some(true));
+        p.resume();
+        p.microphone(Some(true));
+        p.microphone(Some(false));
+        assert!(p.playing() && !p.paused_for_microphone);
     }
 
     #[test]
