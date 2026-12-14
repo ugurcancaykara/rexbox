@@ -224,11 +224,6 @@ pub fn give_front_to(pid: i32) {
     other.activateWithOptions(NSApplicationActivationOptions::empty());
 }
 
-/// Whether the panel has the keys, as far as AppKit knows.
-pub fn has_keys(native: &NSWindow) -> bool {
-    native.isKeyWindow()
-}
-
 /// Gives the keys back to Rex after a click gave them to the panel, and leaves the panel up. AppKit says
 /// not to call `resignKeyWindow`, but a window that leaves the screen gives up the keys, so the panel
 /// leaves and comes straight back without the fade.

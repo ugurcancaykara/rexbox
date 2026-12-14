@@ -375,26 +375,6 @@ pub async fn handle(line: &str, state: &Shared, cx: &mut AsyncApp) -> String {
             "stopped".into()
         }
         "status" => cx.update(|cx| player.read(cx).status()),
-        // For testing by hand. AppKit's key state doesn't always match where the keys really go.
-        "debug" => {
-            let (owner, away) = (state.borrow().owner, state.borrow().away);
-            match cx.update(|cx| open_panel(state, cx)) {
-                Some(handle) => handle
-                    .update(cx, |_, window, _| {
-                        let keys = native_window(window).is_some_and(|native| has_keys(&native));
-                        format!("panel shown, has keys: {keys}, follows: {owner:?}, away: {away}")
-                    })
-                    .unwrap_or_else(|_| "panel closing".into()),
-                None => "panel hidden".into(),
-            }
-        }
-        // Does what choosing DIR in the folder chooser does.
-        "debug-add" => {
-            add_and_list(state, vec![PathBuf::from(argument)], cx).await;
-            "added".into()
-        }
-        // Does what locking the screen does.
-        "debug-lock" => run(cx, |p| p.pause_for("a test lock")),
         "quit" => {
             quit(cx);
             "bye".into()

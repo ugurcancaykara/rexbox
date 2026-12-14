@@ -121,11 +121,7 @@ pub fn run_client(args: &[String]) -> i32 {
             println!("{reply}");
             if reply.starts_with("error") { 1 } else { 0 }
         }
-        ("debug-add", Some(folder)) => {
-            println!("{}", ask(&format!("debug-add {}", folder.display())).unwrap_or_else(|| "not running".into()));
-            0
-        }
-        ("hide" | "pause" | "resume" | "next" | "prev" | "stop" | "quit" | "debug" | "debug-lock", None) => {
+        ("hide" | "pause" | "resume" | "next" | "prev" | "stop" | "quit", None) => {
             println!("{}", ask(command).unwrap_or_else(|| "not running".into()));
             0
         }
